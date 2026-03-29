@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simon Master | סיימון אמר המשודרג</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;700;900&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Heebo', sans-serif; overflow-x: hidden; background: #0f172a; color: white; }
+        
+        .glass { background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        
+        /* Simon Button Styles */
+        .simon-btn { 
+            aspect-ratio: 1 / 1; 
+            border-radius: 20%; 
+            cursor: pointer; 
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            opacity: 0.4;
+            position: relative;
+            box-shadow: 0 0 0px rgba(255,255,255,0);
+        }
+        
+        .simon-btn.active { 
+            opacity: 1; 
+            transform: scale(0.95); 
+            box-shadow: 0 0 30px currentColor;
+            z-index: 10;
+        }
+
+        .simon-btn:hover:not(.disabled) {
+            opacity: 0.7;
+        }
+
+        /* Block interactions during playback */
+        .playing-sequence {
+            pointer-events: none;
+            cursor: wait;
+        }
+
+        /* Grid Layouts */
+        .grid-easy { grid-template-columns: repeat(2, 1fr); max-width: 300px; }
+        .grid-medium { grid-template-columns: repeat(3, 1fr); max-width: 450px; }
+        .grid-hard { grid-template-columns: repeat(3, 1fr); max-width: 450px; }
+
+        /* Animations */
+        @keyframes pulse-glow {
+            0% { box-shadow: 0 0 5px rgba(59, 130, 246, 0.5); }
+            50% { box-shadow: 0 0 20px rgba(59, 130, 246, 0.8); }
+            100% { box-shadow: 0 0 5px rgba(59, 130, 246, 0.5); }
+        }
+        .status-glow { animation: pulse-glow 2s infinite; }
+
+        .confetti { position: absolute; width: 10px; height: 10px; z-index: 100; pointer-events: none; }
+        
+        .page-transition { animation: fadeIn 0.5s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Navigation / Header -->
+    <nav class="glass sticky top-0 z-50 px-6 py-4 mb-8">
+        <div class="max-w-5xl mx-auto flex justify-between items-center">
+            <div class="flex items-center space-x-4 space-x-reverse">
+                <div class="bg-blue-600 text-white p-2 rounded-lg shadow-lg">
+                    <i class="fas fa-brain text-2xl"></i>
+                </div>
+                <span class="text-2xl font-black tracking-tighter">SIMON MASTER</span>
+            </div>
+            <div class="flex items-center gap-6">
+                <div class="text-center">
+                    <p class="text-xs text-gray-400 uppercase">שיא אישי</p>
+                    <p id="high-score" class="text-xl font-bold text-yellow-400">0</p>
+                </div>
+                <button onclick="resetGame()" class="text-gray-400 hover:text-white transition">
+                    <i class="fas fa-redo"></i>
+                </button>
+            </div>
+        </div>
+    </nav>
+
+    <main class="flex-grow flex flex-col items-center justify-center px-4">
+        
+        <!-- LEVEL SELECTION SCREEN -->
+        <section id="screen-menu" class="page-transition text-center max-w-md w-full">
+            <h1 class="text-5xl font-black mb-4 bg-gradient-to-r from-blue-400 to-purple-500 bg-clip-text text-transparent">מוכנים לאתגר?</h1>
+            <p class="text-gray-400 mb-10 text-lg">בחרו רמת קושי והתחילו לשחק</p>
+            
+            <div class="space-y-4">
+                <button onclick="startGame('easy')" class="w-full glass hover:bg-blue-600/20 p-6 rounded-2xl flex items-center justify-between group transition">
+                    <div class="text-right">
+                        <h3 class="text-xl font-bold">קל</h3>
+                        <p class="text-sm text-gray-400">4 צבעים - למתחילים</p>
+                    </div>
+                    <i class="fas fa-seedling text-green-400 text-2xl group-hover:scale-125 transition"></i>
+                </button>
+
+                <button onclick="startGame('medium')" class="w-full glass hover:bg-purple-600/20 p-6 rounded-2xl flex items-center justify-between group transition">
+                    <div class="text-right">
+                        <h3 class="text-xl font-bold">בינוני</h3>
+                        <p class="text-sm text-gray-400">6 צבעים - למתקדמים</p>
+                    </div>
+                    <i class="fas fa-fire text-orange-400 text-2xl group-hover:scale-125 transition"></i>
+                </button>
+
+                <button onclick="startGame('hard')" class="w-full glass hover:bg-red-600/20 p-6 rounded-2xl flex items-center justify-between group transition">
+                    <div class="text-right">
+                        <h3 class="text-xl font-bold">קשה מאוד</h3>
+                        <p class="text-sm text-gray-400">9 צבעים - למקצוענים בלבד</p>
+                    </div>
+                    <i class="fas fa-skull text-red-500 text-2xl group-hover:scale-125 transition"></i>
+                </button>
+            </div>
+        </section>
+
+        <!-- GAMEPLAY SCREEN -->
+        <section id="screen-game" class="hidden page-transition w-full flex flex-col items-center">
+            <div id="game-status-container" class="glass px-8 py-3 rounded-full mb-8 status-glow">
+                <span id="game-status" class="text-xl font-bold text-blue-400">התכוננו...</span>
+            </div>
+
+            <div id="simon-grid" class="grid gap-4 w-full mx-auto">
+                <!-- Buttons injected by JS -->
+            </div>
+
+            <div class="mt-12 text-center">
+                <p class="text-gray-500 text-sm mb-1">ניקוד נוכחי</p>
+                <p id="current-score" class="text-4xl font-black">0</p>
+            </div>
+        </section>
+
+        <!-- GAME OVER SCREEN -->
+        <section id="screen-over" class="hidden page-transition text-center">
+            <div class="mb-6 text-red-500 text-7xl">
+                <i class="fas fa-heart-broken"></i>
+            </div>
+            <h2 class="text-4xl font-black mb-2">המשחק נגמר!</h2>
+            <p id="final-score-text" class="text-xl text-gray-400 mb-8">הגעת לניקוד של 0 נקודות</p>
+            <button onclick="showMenu()" class="bg-blue-600 hover:bg-blue-700 text-white px-10 py-4 rounded-full font-bold text-lg shadow-xl transition transform hover:scale-105">
+                נסה שוב
+            </button>
+        </section>
+
+    </main>
+
+    <footer class="p-8 text-center text-gray-600 text-sm">
+        &copy; 2023 Simon Master | שדרוג ע"י Tom Learn
+    </footer>
+
+    <script>
+        // --- AUDIO SYSTEM ---
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const FREQUENCIES = [261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88, 523.25, 587.33];
+
+        function playTone(freq, duration = 0.3, type = 'sine') {
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+
+            oscillator.type = type;
+            oscillator.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            
+            gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+
+            oscillator.start();
+            oscillator.stop(audioCtx.currentTime + duration);
+        }
+
+        // --- GAME CONFIGURATION ---
+        const CONFIG = {
+            easy: { cols: 'grid-easy', count: 4, colors: ['#ef4444', '#3b82f6', '#22c55e', '#eab308'] },
+            medium: { cols: 'grid-medium', count: 6, colors: ['#ef4444', '#3b82f6', '#22c55e', '#eab308', '#f97316', '#a855f7'] },
+            hard: { cols: 'grid-hard', count: 9, colors: ['#ef4444', '#3b82f6', '#22c55e', '#eab308', '#f97316', '#a855f7', '#ec4899', '#14b8a6', '#6366f1'] }
+        };
+
+        let gameState = {
+            sequence: [],
+            userSequence: [],
+            isPlayback: false,
+            score: 0,
+            highScore: localStorage.getItem('simonHighScore') || 0,
+            currentLevel: null
+        };
+
+        document.getElementById('high-score').innerText = gameState.highScore;
+
+        // --- NAVIGATION ---
+        function showScreen(screenId) {
+            ['screen-menu', 'screen-game', 'screen-over'].forEach(id => {
+                document.getElementById(id).classList.add('hidden');
+            });
+            document.getElementById('screen-' + screenId).classList.remove('hidden');
+        }
+
+        function showMenu() {
+            showScreen('menu');
+        }
+
+        // --- GAME LOGIC ---
+        function startGame(level) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            gameState.currentLevel = level;
+            gameState.sequence = [];
+            gameState.score = 0;
+            updateScoreDisplay();
+            
+            const grid = document.getElementById('simon-grid');
+            grid.className = `grid gap-4 w-full mx-auto ${CONFIG[level].cols}`;
+            
+            // Create Buttons
+            grid.innerHTML = CONFIG[level].colors.map((color, index) => `
+                <div 
+                    id="btn-${index}" 
+                    onclick="handleButtonClick(${index})" 
+                    class="simon-btn" 
+                    style="background-color: ${color}; color: ${color};"
+                ></div>
+            `).join('');
+
+            showScreen('game');
+            setTimeout(nextRound, 1000);
+        }
+
+        function nextRound() {
+            gameState.userSequence = [];
+            gameState.isPlayback = true;
+            document.getElementById('simon-grid').classList.add('playing-sequence');
+            updateStatus("צפו בתבנית...");
+            
+            const nextStep = Math.floor(Math.random() * CONFIG[gameState.currentLevel].count);
+            gameState.sequence.push(nextStep);
+            
+            playSequence();
+        }
+
+        async function playSequence() {
+            for (let i = 0; i < gameState.sequence.length; i++) {
+                const delay = Math.max(200, 600 - (gameState.score * 15));
+                await new Promise(r => setTimeout(r, delay));
+                flashButton(gameState.sequence[i]);
+            }
+            
+            await new Promise(r => setTimeout(r, 300));
+            gameState.isPlayback = false;
+            document.getElementById('simon-grid').classList.remove('playing-sequence');
+            updateStatus("עכשיו תורכם!");
+        }
+
+        function flashButton(index) {
+            const btn = document.getElementById(`btn-${index}`);
+            if (!btn) return;
+            
+            // Play sound
+            playTone(FREQUENCIES[index]);
+            
+            btn.classList.add('active');
+            setTimeout(() => btn.classList.remove('active'), 300);
+        }
+
+        function handleButtonClick(index) {
+            if (gameState.isPlayback) return;
+
+            flashButton(index);
+            gameState.userSequence.push(index);
+            
+            const currentStep = gameState.userSequence.length - 1;
+
+            if (gameState.userSequence[currentStep] !== gameState.sequence[currentStep]) {
+                gameOver();
+                return;
+            }
+
+            if (gameState.userSequence.length === gameState.sequence.length) {
+                gameState.score++;
+                updateScoreDisplay();
+                if (gameState.score % 5 === 0) createConfetti();
+                
+                gameState.isPlayback = true;
+                document.getElementById('simon-grid').classList.add('playing-sequence');
+                updateStatus("כל הכבוד!");
+                setTimeout(nextRound, 1000);
+            }
+        }
+
+        function gameOver() {
+            // Play fail sound
+            playTone(100, 0.5, 'sawtooth');
+            
+            if (gameState.score > gameState.highScore) {
+                gameState.highScore = gameState.score;
+                localStorage.setItem('simonHighScore', gameState.highScore);
+                document.getElementById('high-score').innerText = gameState.highScore;
+                createConfetti();
+            }
+            
+            document.getElementById('final-score-text').innerText = `הגעת לניקוד של ${gameState.score} נקודות ברמת ${getLevelName(gameState.currentLevel)}`;
+            showScreen('over');
+        }
+
+        // --- UTILS ---
+        function updateStatus(text) {
+            document.getElementById('game-status').innerText = text;
+        }
+
+        function updateScoreDisplay() {
+            document.getElementById('current-score').innerText = gameState.score;
+        }
+
+        function getLevelName(level) {
+            const names = { easy: 'קל', medium: 'בינוני', hard: 'קשה' };
+            return names[level];
+        }
+
+        function resetGame() {
+            if (confirm("האם לאפס את השיא האישי?")) {
+                localStorage.removeItem('simonHighScore');
+                gameState.highScore = 0;
+                document.getElementById('high-score').innerText = 0;
+                showMenu();
+            }
+        }
+
+        function createConfetti() {
+            for(let i=0; i<50; i++) {
+                const conf = document.createElement('div');
+                conf.className = 'confetti';
+                conf.style.left = Math.random() * 100 + 'vw';
+                conf.style.top = '-10px';
+                conf.style.backgroundColor = `hsl(${Math.random() * 360}, 100%, 50%)`;
+                document.body.appendChild(conf);
+                conf.animate([
+                    { transform: 'translateY(0) rotate(0)', opacity: 1 },
+                    { transform: `translateY(100vh) rotate(${Math.random()*720}deg)`, opacity: 0 }
+                ], { duration: 2500 }).onfinish = () => conf.remove();
+            }
+        }
+    </script>
+</body>
+</html>
